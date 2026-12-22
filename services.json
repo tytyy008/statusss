@@ -25,11 +25,7 @@
         "type": "statuspage",
         "url": "https://status.twitch.com/api/v2/incidents/unresolved.json"
     },
-    {
-        "name": "Roblox",
-        "type": "rss",
-        "url": "https://status.roblox.com/pages/59db90dbcdeb2f04dadcf16d/rss"
-    },
+ 
     {
         "name": "Xbox Live",
         "type": null,
