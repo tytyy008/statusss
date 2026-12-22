@@ -70,7 +70,7 @@ function lireChemin(objet, chemin) {
     );
 }
 
-// BASE DE DONNEES
+// BASE DE dDONNEES
 async function testerConnexion() {
     await db.query(`
         CREATE TABLE IF NOT EXISTS initialized_services (
