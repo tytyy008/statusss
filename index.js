@@ -500,25 +500,6 @@ client.once('clientReady', async () => {
         status: 'online'
     });
 
-    // MESSAGE DE RECONFIGURATION
-    for (const [guildId, informations] of Object.entries(config.guilds)) {
-        const guild = client.guilds.cache.get(guildId);
-        if (!guild) continue;
-
-        const channel = guild.channels.cache.get(informations.channelId);
-
-        if (channel && channel.isTextBased() && typeof channel.send === 'function') {
-            try {
-                await channel.send({
-                    content: '@everyone Veuillez reconfigurer le bot avec /config !',
-                    allowedMentions: { parse: ['everyone'] }
-                });
-            } catch (erreur) {
-                console.error('Erreur message démarrage :', erreur.message);
-            }
-        }
-    }
-
     // ENREGISTREMENT DES COMMANDES
     const rest = new REST({ version: '10' }).setToken(TOKEN);
 
