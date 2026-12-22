@@ -1,0 +1,83 @@
+
+[
+    {
+        "name": "Discord",
+        "type": "statuspage",
+        "url": "https://discordstatus.com/api/v2/incidents/unresolved.json"
+    },
+    {
+        "name": "Epic Games",
+        "type": "statuspage",
+        "url": "https://status.epicgames.com/api/v2/incidents/unresolved.json"
+    },
+    {
+        "name": "Cloudflare",
+        "type": "statuspage",
+        "url": "https://www.cloudflarestatus.com/api/v2/incidents/unresolved.json"
+    },
+    {
+        "name": "GitHub",
+        "type": "statuspage",
+        "url": "https://www.githubstatus.com/api/v2/incidents/unresolved.json"
+    },
+    {
+        "name": "Twitch",
+        "type": "statuspage",
+        "url": "https://status.twitch.com/api/v2/incidents/unresolved.json"
+    },
+    {
+        "name": "Roblox",
+        "type": "rss",
+        "url": "https://status.roblox.com/pages/59db90dbcdeb2f04dadcf16d/rss"
+    },
+    {
+        "name": "Xbox Live",
+        "type": null,
+        "url": null
+    },
+    {
+        "name": "Steam",
+        "type": null,
+        "url": null
+    },
+    {
+        "name": "PlayStation Network",
+        "type": null,
+        "url": null
+    },
+    {
+        "name": "Riot Games",
+        "type": null,
+        "url": null
+    },
+    {
+        "name": "VALORANT",
+        "type": null,
+        "url": null
+    },
+    {
+        "name": "League of Legends",
+        "type": null,
+        "url": null
+    },
+    {
+        "name": "Minecraft",
+        "type": null,
+        "url": null
+    },
+    {
+        "name": "Fortnite",
+        "type": null,
+        "url": null
+    },
+    {
+        "name": "Rocket League",
+        "type": null,
+        "url": null
+    },
+    {
+        "name": "Fall Guys",
+        "type": null,
+        "url": null
+    }
+]
