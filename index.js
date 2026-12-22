@@ -558,7 +558,17 @@ const commandes = [
 // ======================================
 
 client.once('clientReady', async () => {
+client.once('clientReady', () => {
+    console.log(`Connecté en tant que ${client.user.tag}`);
 
+    client.user.setPresence({
+        activities: [{
+            name: 'TOUT EST BON',
+            type: 3
+        }],
+        status: 'online'
+    });
+});
     console.log('================================');
     console.log('ZOONIXE STATUS EST EN LIGNE !');
     console.log('================================');
