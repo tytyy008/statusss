@@ -25,31 +25,28 @@
         "type": "statuspage",
         "url": "https://status.twitch.com/api/v2/incidents/unresolved.json"
     },
- 
-
-
+    {
+        "name": "Roblox",
+        "type": "statuspage",
+        "url": "https://status.roblox.com/api/v2/incidents/unresolved.json"
+    },
+    {
+        "name": "GeForce NOW",
+        "type": "statuspage",
+        "url": "https://status.geforcenow.com/api/v2/incidents/unresolved.json"
+    },
     {
         "name": "Xbox Live",
         "type": "json",
         "url": "https://xnotify.xboxlive.com/servicestatusv6/FR/"
     },
     {
-        "name": "Fortnite",
-        "type": "statuspage",
-        "url": "https://status.epicgames.com/api/v2/summary.json"
+        "name": "PlayStation Network",
+        "type": "json",
+        "url": "https://status.playstation.com/data/statuses/region/SIEE.json"
     },
     {
-        "name": "Rocket League",
-        "type": "statuspage",
-        "url": "https://status.epicgames.com/api/v2/summary.json"
-    },
-    {
-        "name": "Fall Guys",
-        "type": "statuspage",
-        "url": "https://status.epicgames.com/api/v2/summary.json"
-    },
-    {
-        "name": "Minecraft",
+        "name": "Minecraft Hypixel",
         "type": "json",
         "url": "https://api.mcstatus.io/v2/status/java/mc.hypixel.net"
     },
@@ -57,11 +54,11 @@
         "name": "Minecraft Bedrock",
         "type": "json",
         "url": "https://api.mcstatus.io/v2/status/bedrock/play.cubecraft.net"
+    },
+    {
+        "name": "Gaming communautaire",
+        "type": "statuspage",
+        "url": "https://syncv2.statuspage.io/api/v2/incidents/unresolved.json"
     }
 ]
 
-        "name": "Fall Guys",
-        "type": null,
-        "url": null
-    }
-]
