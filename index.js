@@ -773,7 +773,7 @@ function creerEmbedsServices(mode) {
                 if (!service.url || !service.type) {
                     valeur = '⚪ Non configuré';
                 } else if (statut?.etat === 'erreur') {
-                    valeur = '⚠️ Impossible à vérifier';
+                    valeur = '⚠️ Bot non config pour l instant';
                 } else if (statut?.etat === 'ok') {
                     valeur = statut.incidents.length > 0
                         ? `🔴 ${statut.incidents.length} incident(s)`
