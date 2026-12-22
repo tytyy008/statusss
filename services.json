@@ -11,6 +11,21 @@
         "url": "https://status.epicgames.com/api/v2/incidents/unresolved.json"
     },
     {
+        "name": "Fortnite",
+        "type": "statuspage",
+        "url": "https://status.epicgames.com/api/v2/incidents/unresolved.json"
+    },
+    {
+        "name": "Rocket League",
+        "type": "statuspage",
+        "url": "https://status.epicgames.com/api/v2/incidents/unresolved.json"
+    },
+    {
+        "name": "Fall Guys",
+        "type": "statuspage",
+        "url": "https://status.epicgames.com/api/v2/incidents/unresolved.json"
+    },
+    {
         "name": "Cloudflare",
         "type": "statuspage",
         "url": "https://www.cloudflarestatus.com/api/v2/incidents/unresolved.json"
@@ -36,14 +51,24 @@
         "url": "https://status.geforcenow.com/api/v2/incidents/unresolved.json"
     },
     {
-        "name": "Xbox Live",
-        "type": "json",
-        "url": "https://xnotify.xboxlive.com/servicestatusv6/FR/"
+        "name": "Atlassian",
+        "type": "statuspage",
+        "url": "https://status.atlassian.com/api/v2/incidents/unresolved.json"
     },
     {
-        "name": "PlayStation Network",
-        "type": "json",
-        "url": "https://status.playstation.com/data/statuses/region/SIEE.json"
+        "name": "Postman",
+        "type": "statuspage",
+        "url": "https://status.postman.com/api/v2/incidents/unresolved.json"
+    },
+    {
+        "name": "Jira",
+        "type": "statuspage",
+        "url": "https://jira-software.status.atlassian.com/api/v2/incidents/unresolved.json"
+    },
+    {
+        "name": "Confluence",
+        "type": "statuspage",
+        "url": "https://confluence.status.atlassian.com/api/v2/incidents/unresolved.json"
     },
     {
         "name": "Minecraft Hypixel",
@@ -56,9 +81,9 @@
         "url": "https://api.mcstatus.io/v2/status/bedrock/play.cubecraft.net"
     },
     {
-        "name": "Gaming communautaire",
-        "type": "statuspage",
-        "url": "https://syncv2.statuspage.io/api/v2/incidents/unresolved.json"
+        "name": "Xbox Live",
+        "type": "json",
+        "url": "https://xnotify.xboxlive.com/servicestatusv6/FR/"
     }
 ]
 
