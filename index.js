@@ -50,7 +50,7 @@ function sauvegarderJSON(fichier, donnees) {
     fs.writeFileSync(fichier, JSON.stringify(donnees, null, 4));
 }
 
-let config = lireJSON('config.json', { guilds: {} });
+let config = { guilds: {} };
 let services = lireJSON('services.json', []);
 
 if (!config.guilds) config = { guilds: {} };
@@ -108,6 +108,13 @@ async function testerConnexion() {
     `);
 
     await db.query('SELECT NOW()');
+    const result = await db.query('SELECT guild_id, channel_id FROM guild_config');
+
+for (const row of result.rows) {
+    config.guilds[row.guild_id] = {
+        channelId: row.channel_id
+    };
+}
 
     console.log('Connexion Supabase réussie !');
 }
@@ -537,12 +544,16 @@ client.on('interactionCreate', async interaction => {
                 });
             }
 
-            config.guilds[interaction.guildId] = {
-                channelId: salon.id
-            };
+          await db.query(`
+    INSERT INTO guild_config (guild_id, channel_id)
+    VALUES ($1, $2)
+    ON CONFLICT (guild_id)
+    DO UPDATE SET channel_id = EXCLUDED.channel_id
+`, [interaction.guildId, salon.id]);
 
-            sauvegarderJSON('config.json', config);
-
+config.guilds[interaction.guildId] = {
+    channelId: salon.id
+};
             return interaction.reply({
                 content: `✅ Alertes configurées dans ${salon}.`,
                 ephemeral: true
