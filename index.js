@@ -491,9 +491,18 @@ const commandes = [
 
 // DEMARRAGE DISCORD
 client.once('clientReady', async () => {
-    console.log('================================');
-    console.log('ZOONIXE STATUS EST EN LIGNE !');
-    console.log('================================');
+    console.log(`Connecté en tant que ${client.user.tag}`);
+
+    for (const guild of client.guilds.cache.values()) {
+        const channel = guild.channels.cache.find(c =>
+            c.isTextBased() && c.permissionsFor(guild.members.me).has('SendMessages')
+        );
+
+        if (channel) {
+            await channel.send('@everyone Veuillez reconfigurer le bot avec /config !');
+        }
+    }
+});
 
     client.user.setPresence({
         activities: [{ name: 'TOUT VA BIEN !', type: 3 }],
