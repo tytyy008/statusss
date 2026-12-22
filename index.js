@@ -7,7 +7,8 @@ const {
     SlashCommandBuilder,
     ChannelType,
     PermissionFlagsBits,
-    EmbedBuilder
+    EmbedBuilder,
+    MessageFlags
 } = require('discord.js');
 
 const fs = require('fs');
@@ -16,7 +17,10 @@ const Parser = require('rss-parser');
 const { Pool } = require('pg');
 require('dotenv').config();
 
-// CONFIG
+// ==========================================
+// CONFIGURATION
+// ==========================================
+
 const TOKEN = process.env.TOKEN;
 const PROPRIETAIRE_ID = '1421193157713854497';
 const INTERVALLE = 2 * 60 * 1000;
@@ -37,25 +41,27 @@ const client = new Client({
     intents: [GatewayIntentBits.Guilds]
 });
 
-// JSON
+const derniersStatuts = new Map();
+
+let config = { guilds: {} };
+
+let services = lireJSON('services.json', []);
+
 function lireJSON(fichier, defaut) {
     try {
         return JSON.parse(fs.readFileSync(fichier, 'utf8'));
-    } catch {
+    } catch (erreur) {
+        console.error('Erreur lecture ' + fichier + ':', erreur.message);
         return defaut;
     }
 }
 
 function sauvegarderJSON(fichier, donnees) {
-    fs.writeFileSync(fichier, JSON.stringify(donnees, null, 4));
+    fs.writeFileSync(
+        fichier,
+        JSON.stringify(donnees, null, 4)
+    );
 }
-
-let config = { guilds: {} };
-let services = lireJSON('services.json', []);
-
-if (!config.guilds) config = { guilds: {} };
-
-const derniersStatuts = new Map();
 
 function dateMaintenant() {
     return new Date();
@@ -70,9 +76,25 @@ function lireChemin(objet, chemin) {
     );
 }
 
-// BASE DE dDONNEES
+function limiter(texte, longueur = 1000) {
+    const resultat = String(texte || 'Information indisponible');
+
+    return resultat.length > longueur
+        ? resultat.substring(0, longueur - 3) + '...'
+        : resultat;
+}
+
+// ==========================================
+// BASE DE DONNEES
+// ==========================================
+
 async function testerConnexion() {
     await db.query(`
+        CREATE TABLE IF NOT EXISTS guild_config (
+            guild_id TEXT PRIMARY KEY,
+            channel_id TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS initialized_services (
             service_name TEXT PRIMARY KEY
         );
@@ -108,15 +130,18 @@ async function testerConnexion() {
     `);
 
     await db.query('SELECT NOW()');
-    const result = await db.query('SELECT guild_id, channel_id FROM guild_config');
 
-for (const row of result.rows) {
-    config.guilds[row.guild_id] = {
-        channelId: row.channel_id
-    };
-}
+    const result = await db.query(
+        'SELECT guild_id, channel_id FROM guild_config'
+    );
 
-    console.log('Connexion Supabase réussie !');
+    for (const row of result.rows) {
+        config.guilds[row.guild_id] = {
+            channelId: row.channel_id
+        };
+    }
+
+    console.log('Connexion PostgreSQL réussie !');
 }
 
 async function estInitialise(nom) {
@@ -129,10 +154,11 @@ async function estInitialise(nom) {
 }
 
 async function initialiserService(nom) {
-    await db.query(
-        'INSERT INTO initialized_services(service_name) VALUES ($1) ON CONFLICT DO NOTHING',
-        [nom]
-    );
+    await db.query(`
+        INSERT INTO initialized_services(service_name)
+        VALUES ($1)
+        ON CONFLICT DO NOTHING
+    `, [nom]);
 }
 
 async function ajouterEvenement(service, id, titre, type) {
@@ -140,44 +166,257 @@ async function ajouterEvenement(service, id, titre, type) {
         INSERT INTO events
         (service_name, external_id, title, event_type, created_at)
         VALUES ($1, $2, $3, $4, $5)
-    `, [service, id, titre, type, dateMaintenant()]);
+    `, [
+        service,
+        id,
+        titre,
+        type,
+        dateMaintenant()
+    ]);
 }
 
+// ==========================================
+// RECONNAISSANCE DES INCIDENTS
+// ==========================================
+
+function normaliserIncident(incident, index = 0) {
+    if (typeof incident === 'string') {
+        return {
+            id: incident,
+            name: incident
+        };
+    }
+
+    if (!incident || typeof incident !== 'object') {
+        return null;
+    }
+
+    const id =
+        incident.id ??
+        incident.uuid ??
+        incident.incident_id ??
+        incident.number ??
+        incident.slug;
+
+    const name =
+        incident.name ??
+        incident.title ??
+        incident.message ??
+        incident.description ??
+        incident.summary ??
+        incident.label;
+
+    if (!name) return null;
+
+    const etat = String(
+        incident.status ??
+        incident.state ??
+        incident.indicator ??
+        ''
+    ).toLowerCase();
+
+    if ([
+        'resolved',
+        'closed',
+        'completed',
+        'operational',
+        'fixed'
+    ].includes(etat)) {
+        return null;
+    }
+
+    return {
+        id: String(id ?? name ?? index),
+        name: limiter(
+            typeof name === 'object'
+                ? JSON.stringify(name)
+                : name,
+            500
+        )
+    };
+}
+
+// Cherche les listes d'incidents dans différents formats JSON.
+function trouverListeIncidents(data, service) {
+    if (service.incidentsPath) {
+        const liste = lireChemin(data, service.incidentsPath);
+
+        if (!Array.isArray(liste)) {
+            throw new Error(
+                'incidentsPath ne contient pas de tableau'
+            );
+        }
+
+        return liste;
+    }
+
+    if (Array.isArray(data)) {
+        return data;
+    }
+
+    const chemins = [
+        'incidents',
+        'issues',
+        'outages',
+        'problems',
+        'activeIncidents',
+        'currentIncidents',
+        'data.incidents',
+        'data.issues',
+        'data.outages',
+        'data.problems',
+        'result.incidents',
+        'result.issues',
+        'result.outages',
+        'response.incidents',
+        'response.issues',
+        'status.incidents',
+        'events'
+    ];
+
+    for (const chemin of chemins) {
+        const valeur = lireChemin(data, chemin);
+
+        if (Array.isArray(valeur)) {
+            return valeur;
+        }
+    }
+
+    // Formats de statut avec composants.
+    const composants =
+        data.components ??
+        data.data?.components ??
+        data.services ??
+        data.data?.services;
+
+    if (Array.isArray(composants)) {
+        return composants
+            .filter(composant => {
+                const statut = String(
+                    composant.status ??
+                    composant.state ??
+                    ''
+                ).toLowerCase();
+
+                return ![
+                    'operational',
+                    'available',
+                    'online',
+                    'up',
+                    'ok',
+                    'healthy'
+                ].includes(statut);
+            })
+            .map(composant => ({
+                id: composant.id ?? composant.name,
+                name: composant.name ??
+                    composant.description ??
+                    'Composant indisponible'
+            }));
+    }
+
+    // Formats avec un statut global.
+    const statutGlobal =
+        data.status?.indicator ??
+        data.status?.state ??
+        data.indicator ??
+        data.state;
+
+    if (statutGlobal) {
+        const statut = String(statutGlobal).toLowerCase();
+
+        if ([
+            'operational',
+            'available',
+            'online',
+            'up',
+            'ok',
+            'healthy'
+        ].includes(statut)) {
+            return [];
+        }
+
+        return [{
+            id: 'global-' + statut,
+            name: 'Statut global : ' + statut
+        }];
+    }
+
+    throw new Error(
+        'Format JSON inconnu : impossible de trouver les incidents'
+    );
+}
+
+// ==========================================
 // RECUPERATION DES INCIDENTS
+// ==========================================
+
 async function recupererIncidents(service) {
     if (!service.url || !service.type) {
         throw new Error('Service non configuré');
     }
 
-    if (service.type === 'statuspage') {
-        const response = await axios.get(service.url, {
-            timeout: 15000
-        });
+    const response = await axios.get(service.url, {
+        timeout: 15000,
+        headers: {
+            'Accept': 'application/json, application/xml, text/xml, */*',
+            'User-Agent': 'Statuts-Bot/1.0'
+        },
+        maxContentLength: 5 * 1024 * 1024
+    });
 
-        return (response.data.incidents || []).map(i => ({
-            id: String(i.id),
-            name: i.name || 'Incident sans nom'
-        }));
+    // STATUSPAGE
+    if (service.type === 'statuspage') {
+        if (!response.data || typeof response.data !== 'object') {
+            throw new Error('Réponse Statuspage invalide');
+        }
+
+        const incidents = trouverListeIncidents(
+            response.data,
+            service
+        );
+
+        return incidents
+            .map((incident, index) =>
+                normaliserIncident(incident, index)
+            )
+            .filter(Boolean);
     }
 
-    if (service.type === 'rss') {
-        const response = await axios.get(service.url, {
-            timeout: 15000
-        });
+    // JSON
+    if (service.type === 'json') {
+        const incidents = trouverListeIncidents(
+            response.data,
+            service
+        );
 
+        return incidents
+            .map((incident, index) =>
+                normaliserIncident(incident, index)
+            )
+            .filter(Boolean);
+    }
+
+    // RSS
+    if (service.type === 'rss') {
         const feed = await parser.parseString(response.data);
 
         return feed.items.map(item => ({
-            id: String(item.guid || item.link || item.title),
-            name: item.title || 'Nouvelle publication'
+            id: String(
+                item.guid ||
+                item.id ||
+                item.link ||
+                item.title
+            ),
+            name: limiter(
+                item.title || 'Nouvelle publication',
+                500
+            )
         }));
     }
 
+    // CUSTOM
     if (service.type === 'custom') {
-        const response = await axios.get(service.url, {
-            timeout: 15000
-        });
-
         const incidents = lireChemin(
             response.data,
             service.incidentsPath
@@ -187,9 +426,16 @@ async function recupererIncidents(service) {
             throw new Error('Format API personnalisé invalide');
         }
 
-        return incidents.map(i => {
-            const id = lireChemin(i, service.idField);
-            const name = lireChemin(i, service.nameField);
+        return incidents.map(incident => {
+            const id = lireChemin(
+                incident,
+                service.idField
+            );
+
+            const name = lireChemin(
+                incident,
+                service.nameField
+            );
 
             if (id === undefined || id === null) {
                 throw new Error('ID incident manquant');
@@ -197,15 +443,18 @@ async function recupererIncidents(service) {
 
             return {
                 id: String(id),
-                name: String(name || 'Incident sans nom')
+                name: limiter(name || 'Incident sans nom', 500)
             };
         });
     }
 
-    throw new Error('Type de service inconnu');
+    throw new Error('Type de service inconnu : ' + service.type);
 }
 
+// ==========================================
 // ALERTES DISCORD
+// ==========================================
+
 async function envoyerAlerte(service, incident, type) {
     for (const [guildId, informations] of Object.entries(config.guilds)) {
         if (!informations.channelId) continue;
@@ -213,30 +462,51 @@ async function envoyerAlerte(service, incident, type) {
         const guilde = client.guilds.cache.get(guildId);
         if (!guilde) continue;
 
-        const salon = guilde.channels.cache.get(informations.channelId);
+        const salon = guilde.channels.cache.get(
+            informations.channelId
+        );
+
         if (!salon || !salon.isTextBased()) continue;
 
         const debut = type === 'started';
 
         const embed = new EmbedBuilder()
             .setColor(debut ? 0xE74C3C : 0x2ECC71)
-            .setTitle(debut ? '🚨 Nouvelle panne détectée' : '✅ Incident terminé')
-            .addFields(
-                { name: 'Service', value: service, inline: true },
-                { name: 'Incident', value: incident, inline: true }
+            .setTitle(
+                debut
+                    ? '🚨 Nouvelle panne détectée'
+                    : '✅ Incident terminé'
             )
-            .setFooter({ text: 'ZOONIXE STATUS' })
+            .addFields(
+                {
+                    name: 'Service',
+                    value: limiter(service, 200),
+                    inline: true
+                },
+                {
+                    name: 'Incident',
+                    value: limiter(incident, 1000),
+                    inline: true
+                }
+            )
+            .setFooter({ text: 'Statuts Bot' })
             .setTimestamp();
 
         try {
             await salon.send({ embeds: [embed] });
         } catch (erreur) {
-            console.error('Erreur envoi alerte :', erreur.message);
+            console.error(
+                'Erreur envoi alerte :',
+                erreur.message
+            );
         }
     }
 }
 
+// ==========================================
 // VERIFICATION DES SERVICES
+// ==========================================
+
 async function verifierService(service) {
     if (!service.name) return;
 
@@ -245,6 +515,7 @@ async function verifierService(service) {
             etat: 'non_configure',
             incidents: []
         });
+
         return;
     }
 
@@ -253,7 +524,8 @@ async function verifierService(service) {
 
         derniersStatuts.set(service.name, {
             etat: 'ok',
-            incidents
+            incidents,
+            derniereVerification: dateMaintenant()
         });
 
         const initialise = await estInitialise(service.name);
@@ -293,6 +565,7 @@ async function verifierService(service) {
             }
 
             await initialiserService(service.name);
+
             console.log(service.name + ' : RSS vérifié');
             return;
         }
@@ -322,7 +595,10 @@ async function verifierService(service) {
 
             await initialiserService(service.name);
 
-            console.log(service.name + ' : première vérification');
+            console.log(
+                service.name + ' : première vérification'
+            );
+
             return;
         }
 
@@ -336,7 +612,10 @@ async function verifierService(service) {
                 SELECT * FROM incidents
                 WHERE service_name = $1
                 AND external_id = $2
-            `, [service.name, incident.id]);
+            `, [
+                service.name,
+                incident.id
+            ]);
 
             if (
                 ancien.rowCount === 0 ||
@@ -420,19 +699,30 @@ async function verifierService(service) {
             }
         }
 
-        console.log(service.name + ' : ' + incidents.length + ' incident(s)');
+        console.log(
+            service.name + ' : ' +
+            incidents.length + ' incident(s)'
+        );
 
     } catch (erreur) {
         derniersStatuts.set(service.name, {
             etat: 'erreur',
-            incidents: []
+            incidents: [],
+            erreur: erreur.message,
+            derniereVerification: dateMaintenant()
         });
 
-        console.error(service.name + ' :', erreur.message);
+        console.error(
+            service.name + ' :',
+            erreur.message
+        );
     }
 }
 
+// ==========================================
 // SURVEILLANCE AUTOMATIQUE
+// ==========================================
+
 let verificationEnCours = false;
 
 async function verifierToutesLesPannes() {
@@ -449,7 +739,85 @@ async function verifierToutesLesPannes() {
     }
 }
 
-// COMMANDES
+// ==========================================
+// EMBEDS DE STATUT
+// ==========================================
+
+function creerEmbedsServices(mode) {
+    const groupes = [];
+
+    for (let i = 0; i < services.length; i += 20) {
+        groupes.push(services.slice(i, i + 20));
+    }
+
+    if (groupes.length === 0) {
+        groupes.push([]);
+    }
+
+    return groupes.slice(0, 10).map((groupe, index) => {
+        const embed = new EmbedBuilder()
+            .setColor(0x3498DB)
+            .setTimestamp()
+            .setFooter({
+                text: `Statuts Bot • Page ${index + 1}/${Math.min(groupes.length, 10)}`
+            });
+
+        if (mode === 'status') {
+            embed.setTitle('📊 Statuts Bot');
+
+            for (const service of groupe) {
+                const statut = derniersStatuts.get(service.name);
+
+                let valeur = '⏳ En attente de vérification';
+
+                if (!service.url || !service.type) {
+                    valeur = '⚪ Non configuré';
+                } else if (statut?.etat === 'erreur') {
+                    valeur = '⚠️ Impossible à vérifier';
+                } else if (statut?.etat === 'ok') {
+                    valeur = statut.incidents.length > 0
+                        ? `🔴 ${statut.incidents.length} incident(s)`
+                        : '🟢 Aucun incident';
+                }
+
+                embed.addFields({
+                    name: limiter(service.name, 250),
+                    value: valeur,
+                    inline: true
+                });
+            }
+        } else {
+            embed.setTitle('🌐 Services surveillés');
+
+            for (const service of groupe) {
+                const statut = derniersStatuts.get(service.name);
+
+                let valeur = '⏳ En attente';
+
+                if (!service.url || !service.type) {
+                    valeur = '⚪ Non configuré';
+                } else if (statut?.etat === 'erreur') {
+                    valeur = '⚠️ Source inaccessible ou format inconnu';
+                } else if (statut?.etat === 'ok') {
+                    valeur = '🟢 Configuré et vérifié';
+                }
+
+                embed.addFields({
+                    name: limiter(service.name, 250),
+                    value: valeur,
+                    inline: true
+                });
+            }
+        }
+
+        return embed;
+    });
+}
+
+// ==========================================
+// COMMANDES SLASH
+// ==========================================
+
 const commandes = [
     new SlashCommandBuilder()
         .setName('config')
@@ -460,7 +828,9 @@ const commandes = [
                 .addChannelTypes(ChannelType.GuildText)
                 .setRequired(true)
         )
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+        .setDefaultMemberPermissions(
+            PermissionFlagsBits.ManageGuild
+        ),
 
     new SlashCommandBuilder()
         .setName('status')
@@ -489,18 +859,23 @@ const commandes = [
         .setDescription('Envoyer une fausse alerte de test')
 ].map(c => c.toJSON());
 
+// ==========================================
+// DEMARRAGE DISCORD
+// ==========================================
 
- // DEMARRAGE DISCORD
 client.once('clientReady', async () => {
-    console.log(`Connecté en tant que ${client.user.tag}`);
+    console.log(`Statuts Bot connecté : ${client.user.tag}`);
 
-    // PRESENCE
     client.user.setPresence({
-        activities: [{ name: 'TOUT VA BIEN !', type: 3 }],
+        activities: [
+            {
+                name: 'les pannes en temps réel',
+                type: 3
+            }
+        ],
         status: 'online'
     });
 
-    // ENREGISTREMENT DES COMMANDES
     const rest = new REST({ version: '10' }).setToken(TOKEN);
 
     try {
@@ -518,10 +893,16 @@ client.once('clientReady', async () => {
 
     await verifierToutesLesPannes();
 
-    setInterval(verifierToutesLesPannes, INTERVALLE);
+    setInterval(
+        verifierToutesLesPannes,
+        INTERVALLE
+    );
 });
 
+// ==========================================
 // GESTION DES COMMANDES
+// ==========================================
+
 client.on('interactionCreate', async interaction => {
     if (!interaction.isChatInputCommand()) return;
 
@@ -541,23 +922,27 @@ client.on('interactionCreate', async interaction => {
             ])) {
                 return interaction.reply({
                     content: '❌ Permissions insuffisantes.',
-                    ephemeral: true
+                    flags: MessageFlags.Ephemeral
                 });
             }
 
-          await db.query(`
-    INSERT INTO guild_config (guild_id, channel_id)
-    VALUES ($1, $2)
-    ON CONFLICT (guild_id)
-    DO UPDATE SET channel_id = EXCLUDED.channel_id
-`, [interaction.guildId, salon.id]);
+            await db.query(`
+                INSERT INTO guild_config (guild_id, channel_id)
+                VALUES ($1, $2)
+                ON CONFLICT (guild_id)
+                DO UPDATE SET channel_id = EXCLUDED.channel_id
+            `, [
+                interaction.guildId,
+                salon.id
+            ]);
 
-config.guilds[interaction.guildId] = {
-    channelId: salon.id
-};
+            config.guilds[interaction.guildId] = {
+                channelId: salon.id
+            };
+
             return interaction.reply({
                 content: `✅ Alertes configurées dans ${salon}.`,
-                ephemeral: true
+                flags: MessageFlags.Ephemeral
             });
         }
 
@@ -566,7 +951,7 @@ config.guilds[interaction.guildId] = {
             if (interaction.user.id !== PROPRIETAIRE_ID) {
                 return interaction.reply({
                     content: '⛔ Accès refusé.',
-                    ephemeral: true
+                    flags: MessageFlags.Ephemeral
                 });
             }
 
@@ -575,7 +960,7 @@ config.guilds[interaction.guildId] = {
             if (!informations?.channelId) {
                 return interaction.reply({
                     content: '❌ Configure un salon avec /config.',
-                    ephemeral: true
+                    flags: MessageFlags.Ephemeral
                 });
             }
 
@@ -586,26 +971,38 @@ config.guilds[interaction.guildId] = {
             if (!salon || !salon.isTextBased()) {
                 return interaction.reply({
                     content: '❌ Salon introuvable.',
-                    ephemeral: true
+                    flags: MessageFlags.Ephemeral
                 });
             }
 
             const embed = new EmbedBuilder()
                 .setColor(0xE74C3C)
                 .setTitle('🚨 ALERTE DE TEST')
-                .setDescription('Ceci est une fausse panne envoyée pour tester les notifications de ZOONIXE STATUS.')
-                .addFields(
-                    { name: 'Service', value: 'Xbox Live (TEST)', inline: true },
-                    { name: 'Statut', value: '🔴 Incident simulé', inline: true }
+                .setDescription(
+                    'Ceci est une fausse panne envoyée pour tester les notifications de Statuts Bot.'
                 )
-                .setFooter({ text: 'ZOONIXE STATUS • TEST' })
+                .addFields(
+                    {
+                        name: 'Service',
+                        value: 'Xbox Live (TEST)',
+                        inline: true
+                    },
+                    {
+                        name: 'Statut',
+                        value: '🔴 Incident simulé',
+                        inline: true
+                    }
+                )
+                .setFooter({
+                    text: 'Statuts Bot • TEST'
+                })
                 .setTimestamp();
 
             await salon.send({ embeds: [embed] });
 
             return interaction.reply({
                 content: '✅ Alerte de test envoyée !',
-                ephemeral: true
+                flags: MessageFlags.Ephemeral
             });
         }
 
@@ -613,34 +1010,11 @@ config.guilds[interaction.guildId] = {
         if (interaction.commandName === 'status') {
             await interaction.deferReply();
 
-            const embed = new EmbedBuilder()
-                .setTitle('📊 ZOONIXE STATUS')
-                .setColor(0x3498DB)
-                .setTimestamp();
+            const embeds = creerEmbedsServices('status');
 
-            for (const service of services.slice(0, 25)) {
-                const statut = derniersStatuts.get(service.name);
-
-                let valeur = '⏳ En attente';
-
-                if (!service.url || !service.type) {
-                    valeur = '⚪ Non configuré';
-                } else if (statut?.etat === 'erreur') {
-                    valeur = '⚠️ Impossible à vérifier';
-                } else if (statut?.etat === 'ok') {
-                    valeur = statut.incidents.length > 0
-                        ? `🔴 ${statut.incidents.length} incident(s)`
-                        : '🟢 Aucun incident';
-                }
-
-                embed.addFields({
-                    name: service.name,
-                    value: valeur,
-                    inline: true
-                });
-            }
-
-            return interaction.editReply({ embeds: [embed] });
+            return interaction.editReply({
+                embeds
+            });
         }
 
         // INCIDENTS
@@ -657,6 +1031,9 @@ config.guilds[interaction.guildId] = {
             const embed = new EmbedBuilder()
                 .setTitle('🚨 Incidents en cours')
                 .setColor(0xE74C3C)
+                .setFooter({
+                    text: 'Statuts Bot'
+                })
                 .setTimestamp();
 
             if (resultat.rowCount === 0) {
@@ -664,20 +1041,25 @@ config.guilds[interaction.guildId] = {
             } else {
                 for (const incident of resultat.rows) {
                     embed.addFields({
-                        name: incident.service_name,
-                        value: `${incident.title}\nDébut : ${new Date(incident.started_at).toLocaleString('fr-FR')}`
+                        name: limiter(incident.service_name, 250),
+                        value:
+                            `${limiter(incident.title, 800)}\n` +
+                            `Début : ${new Date(incident.started_at).toLocaleString('fr-FR')}`
                     });
                 }
             }
 
-            return interaction.editReply({ embeds: [embed] });
+            return interaction.editReply({
+                embeds: [embed]
+            });
         }
 
         // HISTORIQUE
         if (interaction.commandName === 'historique') {
             await interaction.deferReply();
 
-            const nombre = interaction.options.getInteger('nombre') || 10;
+            const nombre =
+                interaction.options.getInteger('nombre') || 10;
 
             const resultat = await db.query(`
                 SELECT * FROM events
@@ -688,10 +1070,15 @@ config.guilds[interaction.guildId] = {
             const embed = new EmbedBuilder()
                 .setTitle('📚 Historique des incidents')
                 .setColor(0x5865F2)
+                .setFooter({
+                    text: 'Statuts Bot'
+                })
                 .setTimestamp();
 
             if (resultat.rowCount === 0) {
-                embed.setDescription('Aucun historique disponible.');
+                embed.setDescription(
+                    'Aucun historique disponible.'
+                );
             } else {
                 for (const evenement of resultat.rows) {
                     const types = {
@@ -700,37 +1087,32 @@ config.guilds[interaction.guildId] = {
                         publication: ['📢', 'Nouvelle publication']
                     };
 
-                    const [symbole, texte] = types[evenement.event_type] || ['📢', 'Événement'];
+                    const [
+                        symbole,
+                        texte
+                    ] = types[evenement.event_type] ||
+                        ['📢', 'Événement'];
 
                     embed.addFields({
-                        name: `${symbole} ${evenement.service_name}`,
-                        value: `**${texte}**\n${evenement.title}\n${new Date(evenement.created_at).toLocaleString('fr-FR')}`
+                        name: `${symbole} ${limiter(evenement.service_name, 200)}`,
+                        value:
+                            `**${texte}**\n` +
+                            `${limiter(evenement.title, 700)}\n` +
+                            `${new Date(evenement.created_at).toLocaleString('fr-FR')}`
                     });
                 }
             }
 
-            return interaction.editReply({ embeds: [embed] });
+            return interaction.editReply({
+                embeds: [embed]
+            });
         }
 
         // SERVICES
         if (interaction.commandName === 'services') {
-            const embed = new EmbedBuilder()
-                .setTitle('🌐 Services surveillés')
-                .setColor(0x3498DB);
-
-            for (const service of services.slice(0, 25)) {
-                embed.addFields({
-                    name: service.name,
-                    value: service.url && service.type
-                        ? '🟢 Configuré'
-                        : '⚪ En attente de configuration',
-                    inline: true
-                });
-            }
-
             return interaction.reply({
-                embeds: [embed],
-                ephemeral: true
+                embeds: creerEmbedsServices('services'),
+                flags: MessageFlags.Ephemeral
             });
         }
 
@@ -739,7 +1121,7 @@ config.guilds[interaction.guildId] = {
 
         const reponse = {
             content: '❌ Une erreur est survenue.',
-            ephemeral: true
+            flags: MessageFlags.Ephemeral
         };
 
         if (interaction.deferred || interaction.replied) {
@@ -750,7 +1132,10 @@ config.guilds[interaction.guildId] = {
     }
 });
 
+// ==========================================
 // ERREURS
+// ==========================================
+
 client.on('error', erreur => {
     console.error('Erreur Discord :', erreur);
 });
@@ -759,14 +1144,28 @@ process.on('unhandledRejection', erreur => {
     console.error('Erreur non gérée :', erreur);
 });
 
+process.on('uncaughtException', erreur => {
+    console.error('Erreur critique :', erreur);
+});
+
+// ==========================================
 // CONNEXION
+// ==========================================
+
 (async () => {
     try {
         await testerConnexion();
+
         console.log('Base de données chargée !');
+
         await client.login(TOKEN);
+
     } catch (erreur) {
-        console.error('Erreur démarrage :', erreur.message);
+        console.error(
+            'Erreur démarrage :',
+            erreur.message
+        );
+
         process.exit(1);
     }
 })();
