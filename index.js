@@ -489,26 +489,37 @@ const commandes = [
         .setDescription('Envoyer une fausse alerte de test')
 ].map(c => c.toJSON());
 
-// DEMARRAGE DISCORD
+
+ // DEMARRAGE DISCORD
 client.once('clientReady', async () => {
     console.log(`Connecté en tant que ${client.user.tag}`);
 
-    for (const guild of client.guilds.cache.values()) {
-        const channel = guild.channels.cache.find(c =>
-            c.isTextBased() && c.permissionsFor(guild.members.me).has('SendMessages')
-        );
-
-        if (channel) {
-            await channel.send('@everyone Veuillez reconfigurer le bot avec /config !');
-        }
-    }
-});
-
+    // PRESENCE
     client.user.setPresence({
         activities: [{ name: 'TOUT VA BIEN !', type: 3 }],
         status: 'online'
     });
 
+    // MESSAGE DE RECONFIGURATION
+    for (const [guildId, informations] of Object.entries(config.guilds)) {
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) continue;
+
+        const channel = guild.channels.cache.get(informations.channelId);
+
+        if (channel && channel.isTextBased() && typeof channel.send === 'function') {
+            try {
+                await channel.send({
+                    content: '@everyone Veuillez reconfigurer le bot avec /config !',
+                    allowedMentions: { parse: ['everyone'] }
+                });
+            } catch (erreur) {
+                console.error('Erreur message démarrage :', erreur.message);
+            }
+        }
+    }
+
+    // ENREGISTREMENT DES COMMANDES
     const rest = new REST({ version: '10' }).setToken(TOKEN);
 
     try {
