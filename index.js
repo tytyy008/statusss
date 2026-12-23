@@ -22,7 +22,10 @@ require('dotenv').config();
 // ==========================================
 
 const TOKEN = process.env.TOKEN;
+
+// TON ID PERSONNEL (modifiable)
 const PROPRIETAIRE_ID = '1421193157713854497';
+
 const INTERVALLE = 2 * 60 * 1000;
 
 if (!TOKEN || !process.env.DATABASE_URL) {
@@ -57,10 +60,7 @@ function lireJSON(fichier, defaut) {
 }
 
 function sauvegarderJSON(fichier, donnees) {
-    fs.writeFileSync(
-        fichier,
-        JSON.stringify(donnees, null, 4)
-    );
+    fs.writeFileSync(fichier, JSON.stringify(donnees, null, 4));
 }
 
 function dateMaintenant() {
@@ -82,6 +82,25 @@ function limiter(texte, longueur = 1000) {
     return resultat.length > longueur
         ? resultat.substring(0, longueur - 3) + '...'
         : resultat;
+}
+
+// ==========================================
+// PERMISSIONS CONFIG
+// ==========================================
+
+function peutConfigurer(interaction) {
+    const estMoi = interaction.user.id === PROPRIETAIRE_ID;
+
+    const estOwnerServeur =
+        interaction.guild.ownerId === interaction.user.id;
+
+    const permissions = interaction.memberPermissions;
+
+    const estStaff =
+        permissions?.has(PermissionFlagsBits.ManageMessages) ||
+        permissions?.has(PermissionFlagsBits.ManageChannels);
+
+    return estMoi || estOwnerServeur || estStaff;
 }
 
 // ==========================================
@@ -236,7 +255,6 @@ function normaliserIncident(incident, index = 0) {
     };
 }
 
-// Cherche les listes d'incidents dans différents formats JSON.
 function trouverListeIncidents(data, service) {
     if (service.incidentsPath) {
         const liste = lireChemin(data, service.incidentsPath);
@@ -282,7 +300,6 @@ function trouverListeIncidents(data, service) {
         }
     }
 
-    // Formats de statut avec composants.
     const composants =
         data.components ??
         data.data?.components ??
@@ -315,7 +332,6 @@ function trouverListeIncidents(data, service) {
             }));
     }
 
-    // Formats avec un statut global.
     const statutGlobal =
         data.status?.indicator ??
         data.status?.state ??
@@ -365,39 +381,26 @@ async function recupererIncidents(service) {
         maxContentLength: 5 * 1024 * 1024
     });
 
-    // STATUSPAGE
     if (service.type === 'statuspage') {
         if (!response.data || typeof response.data !== 'object') {
             throw new Error('Réponse Statuspage invalide');
         }
 
-        const incidents = trouverListeIncidents(
-            response.data,
-            service
-        );
-
-        return incidents
+        return trouverListeIncidents(response.data, service)
             .map((incident, index) =>
                 normaliserIncident(incident, index)
             )
             .filter(Boolean);
     }
 
-    // JSON
     if (service.type === 'json') {
-        const incidents = trouverListeIncidents(
-            response.data,
-            service
-        );
-
-        return incidents
+        return trouverListeIncidents(response.data, service)
             .map((incident, index) =>
                 normaliserIncident(incident, index)
             )
             .filter(Boolean);
     }
 
-    // RSS
     if (service.type === 'rss') {
         const feed = await parser.parseString(response.data);
 
@@ -415,7 +418,6 @@ async function recupererIncidents(service) {
         }));
     }
 
-    // CUSTOM
     if (service.type === 'custom') {
         const incidents = lireChemin(
             response.data,
@@ -427,15 +429,8 @@ async function recupererIncidents(service) {
         }
 
         return incidents.map(incident => {
-            const id = lireChemin(
-                incident,
-                service.idField
-            );
-
-            const name = lireChemin(
-                incident,
-                service.nameField
-            );
+            const id = lireChemin(incident, service.idField);
+            const name = lireChemin(incident, service.nameField);
 
             if (id === undefined || id === null) {
                 throw new Error('ID incident manquant');
@@ -462,9 +457,7 @@ async function envoyerAlerte(service, incident, type) {
         const guilde = client.guilds.cache.get(guildId);
         if (!guilde) continue;
 
-        const salon = guilde.channels.cache.get(
-            informations.channelId
-        );
+        const salon = guilde.channels.cache.get(informations.channelId);
 
         if (!salon || !salon.isTextBased()) continue;
 
@@ -530,7 +523,6 @@ async function verifierService(service) {
 
         const initialise = await estInitialise(service.name);
 
-        // RSS
         if (service.type === 'rss') {
             for (const incident of incidents) {
                 const resultat = await db.query(`
@@ -570,7 +562,6 @@ async function verifierService(service) {
             return;
         }
 
-        // PREMIERE VERIFICATION
         if (!initialise) {
             for (const incident of incidents) {
                 await db.query(`
@@ -595,10 +586,7 @@ async function verifierService(service) {
 
             await initialiserService(service.name);
 
-            console.log(
-                service.name + ' : première vérification'
-            );
-
+            console.log(service.name + ' : première vérification');
             return;
         }
 
@@ -606,7 +594,6 @@ async function verifierService(service) {
             incidents.map(i => i.id)
         );
 
-        // NOUVELLES PANNES
         for (const incident of incidents) {
             const ancien = await db.query(`
                 SELECT * FROM incidents
@@ -664,7 +651,6 @@ async function verifierService(service) {
             }
         }
 
-        // PANNES TERMINEES
         const anciens = await db.query(`
             SELECT * FROM incidents
             WHERE service_name = $1
@@ -712,10 +698,7 @@ async function verifierService(service) {
             derniereVerification: dateMaintenant()
         });
 
-        console.error(
-            service.name + ' :',
-            erreur.message
-        );
+        console.error(service.name + ' :', erreur.message);
     }
 }
 
@@ -828,9 +811,7 @@ const commandes = [
                 .addChannelTypes(ChannelType.GuildText)
                 .setRequired(true)
         )
-        .setDefaultMemberPermissions(
-            PermissionFlagsBits.ManageGuild
-        ),
+        .setDefaultMemberPermissions(null),
 
     new SlashCommandBuilder()
         .setName('status')
@@ -907,10 +888,24 @@ client.on('interactionCreate', async interaction => {
     if (!interaction.isChatInputCommand()) return;
 
     try {
+
+        // ======================================
         // CONFIG
+        // ======================================
+
         if (interaction.commandName === 'config') {
+
+            // Vérification des accès
+            if (!peutConfigurer(interaction)) {
+                return interaction.reply({
+                    content: '⛔ Tu dois être propriétaire du serveur ou membre du staff pour utiliser cette commande.',
+                    flags: MessageFlags.Ephemeral
+                });
+            }
+
             const salon = interaction.options.getChannel('salon');
 
+            // Vérification des permissions du BOT
             const permissions = salon.permissionsFor(
                 interaction.guild.members.me
             );
@@ -921,7 +916,7 @@ client.on('interactionCreate', async interaction => {
                 PermissionFlagsBits.EmbedLinks
             ])) {
                 return interaction.reply({
-                    content: '❌ Permissions insuffisantes.',
+                    content: '❌ Permissions insuffisantes pour le bot dans ce salon. Vérifie ses permissions.',
                     flags: MessageFlags.Ephemeral
                 });
             }
@@ -946,8 +941,12 @@ client.on('interactionCreate', async interaction => {
             });
         }
 
+        // ======================================
         // TEST ALERTE
+        // ======================================
+
         if (interaction.commandName === 'testalerte') {
+
             if (interaction.user.id !== PROPRIETAIRE_ID) {
                 return interaction.reply({
                     content: '⛔ Accès refusé.',
@@ -1006,7 +1005,10 @@ client.on('interactionCreate', async interaction => {
             });
         }
 
+        // ======================================
         // STATUS
+        // ======================================
+
         if (interaction.commandName === 'status') {
             await interaction.deferReply();
 
@@ -1017,7 +1019,10 @@ client.on('interactionCreate', async interaction => {
             });
         }
 
+        // ======================================
         // INCIDENTS
+        // ======================================
+
         if (interaction.commandName === 'incident') {
             await interaction.deferReply();
 
@@ -1054,7 +1059,10 @@ client.on('interactionCreate', async interaction => {
             });
         }
 
+        // ======================================
         // HISTORIQUE
+        // ======================================
+
         if (interaction.commandName === 'historique') {
             await interaction.deferReply();
 
@@ -1076,9 +1084,7 @@ client.on('interactionCreate', async interaction => {
                 .setTimestamp();
 
             if (resultat.rowCount === 0) {
-                embed.setDescription(
-                    'Aucun historique disponible.'
-                );
+                embed.setDescription('Aucun historique disponible.');
             } else {
                 for (const evenement of resultat.rows) {
                     const types = {
@@ -1108,7 +1114,10 @@ client.on('interactionCreate', async interaction => {
             });
         }
 
+        // ======================================
         // SERVICES
+        // ======================================
+
         if (interaction.commandName === 'services') {
             return interaction.reply({
                 embeds: creerEmbedsServices('services'),
