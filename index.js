@@ -1,4 +1,3 @@
-
 const {
     Client,
     GatewayIntentBits,
@@ -362,7 +361,6 @@ function trouverListeIncidents(data, service) {
         'Format JSON inconnu : impossible de trouver les incidents'
     );
 }
-
 // ==========================================
 // RECUPERATION DES INCIDENTS
 // ==========================================
@@ -721,7 +719,6 @@ async function verifierToutesLesPannes() {
         verificationEnCours = false;
     }
 }
-
 // ==========================================
 // EMBEDS DE STATUT
 // ==========================================
@@ -846,6 +843,18 @@ const commandes = [
 
 client.once('clientReady', async () => {
     console.log(`Statuts Bot connecté : ${client.user.tag}`);
+
+    // AFFICHER LES SERVEURS SUR LESQUELS LE BOT EST PRESENT
+    console.log('========== SERVEURS DU BOT ==========');
+    console.log(`Nombre de serveurs : ${client.guilds.cache.size}`);
+
+    client.guilds.cache.forEach(guild => {
+        console.log(
+            `Nom : ${guild.name} | ID : ${guild.id} | Membres : ${guild.memberCount}`
+        );
+    });
+
+    console.log('=====================================');
 
     client.user.setPresence({
         activities: [
@@ -995,7 +1004,7 @@ client.on('interactionCreate', async interaction => {
                 .setFooter({
                     text: 'Statuts Bot • TEST'
                 })
-                .setTimestamp();
+                            .setTimestamp();
 
             await salon.send({ embeds: [embed] });
 
